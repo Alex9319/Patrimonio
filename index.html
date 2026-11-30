@@ -165,16 +165,24 @@
         <div class="bg-gray-800 border-t sm:border border-gray-700 w-full max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <!-- Cabecera del Modal -->
             <div class="flex justify-between items-center p-4 sm:p-5 border-b border-gray-700 bg-gray-800/95">
-                <h2 id="formTitle" class="text-base sm:text-lg font-bold text-emerald-400">Añadir Registro Mensual</h2>
+                <div>
+                    <h2 id="formTitle" class="text-base sm:text-lg font-bold text-emerald-400">Añadir Registro Mensual</h2>
+                    <p id="prefillNotice" class="hidden text-[11px] text-amber-300/90 mt-0.5"></p>
+                </div>
                 <button type="button" onclick="closeRecordModal()" class="text-gray-400 hover:text-white bg-gray-700/70 hover:bg-gray-700 w-8 h-8 rounded-full flex items-center justify-center text-lg font-bold transition">×</button>
             </div>
             
             <!-- Cuerpo con Scroll Interno -->
             <form id="patrimonioForm" onsubmit="saveRecord(event)" class="flex flex-col flex-1 overflow-hidden">
-                <div class="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
-                    <div class="bg-gray-900/70 p-3 rounded-xl border border-gray-700/80 flex items-center justify-between gap-3">
+                <div class="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
+                    <div class="bg-gray-900/70 p-3 rounded-xl border border-gray-700/80 flex flex-wrap items-center justify-between gap-2">
                         <label for="fecha" class="text-xs sm:text-sm font-medium text-gray-300">📅 Fecha del cierre:</label>
-                        <input type="date" id="fecha" required class="bg-gray-800 border border-gray-600 rounded-lg px-3 py-1.5 text-white text-sm focus:border-emerald-500 outline-none">
+                        <div class="flex items-center gap-2">
+                            <button type="button" id="resetZerosBtn" onclick="resetInputsToZero()" class="hidden text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-600 px-2.5 py-1.5 rounded-lg transition">
+                                Poner a 0
+                            </button>
+                            <input type="date" id="fecha" required class="bg-gray-800 border border-gray-600 rounded-lg px-3 py-1.5 text-white text-sm focus:border-emerald-500 outline-none">
+                        </div>
                     </div>
                     
                     <!-- Inputs agrupados visualmente y compactos en móvil -->
@@ -278,20 +286,78 @@
             }
         }
 
+        function resetInputsToZero() {
+            subgroups.forEach(sub => {
+                const input = document.getElementById(`val_${sub.id}`);
+                if (input) {
+                    input.value = 0;
+                    input.classList.remove('border-amber-500/60', 'text-amber-200');
+                    input.classList.add('border-gray-700', 'text-white');
+                }
+            });
+            const notice = document.getElementById('prefillNotice');
+            if (notice) notice.classList.add('hidden');
+        }
+
         // Control de Modales
         function openRecordModal(isEdit = false) {
+            const notice = document.getElementById('prefillNotice');
+            const resetBtn = document.getElementById('resetZerosBtn');
+
             if (!isEdit) {
                 editingIndex = null;
                 document.getElementById('patrimonioForm').reset();
                 document.getElementById('fecha').value = new Date().toISOString().split('T')[0];
+
+                // Obtener el registro más reciente si existe para copiar valores
+                let lastRecord = null;
+                if (records.length > 0) {
+                    const sortedChron = [...records].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+                    lastRecord = sortedChron[sortedChron.length - 1];
+                }
+
                 subgroups.forEach(sub => {
                     const input = document.getElementById(`val_${sub.id}`);
-                    if (input) input.value = 0;
+                    if (input) {
+                        const copiedVal = (lastRecord && lastRecord.valores && lastRecord.valores[sub.id] !== undefined)
+                            ? lastRecord.valores[sub.id]
+                            : 0;
+                        input.value = copiedVal;
+
+                        if (lastRecord && parseFloat(copiedVal) !== 0) {
+                            input.classList.remove('border-gray-700', 'text-white');
+                            input.classList.add('border-amber-500/60', 'text-amber-200');
+                        } else {
+                            input.classList.remove('border-amber-500/60', 'text-amber-200');
+                            input.classList.add('border-gray-700', 'text-white');
+                        }
+                    }
                 });
+
+                if (lastRecord) {
+                    notice.innerText = `📋 Valores copiados del último cierre (${lastRecord.fecha})`;
+                    notice.classList.remove('hidden');
+                    resetBtn.classList.remove('hidden');
+                } else {
+                    notice.classList.add('hidden');
+                    resetBtn.classList.add('hidden');
+                }
+
                 document.getElementById('formTitle').innerText = 'Añadir Registro Mensual';
                 document.getElementById('submitBtn').innerText = 'Guardar Registro';
                 document.getElementById('submitBtn').className = 'flex-1 bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition shadow-lg';
+            } else {
+                notice.classList.add('hidden');
+                resetBtn.classList.add('hidden');
+                subgroups.forEach(sub => {
+                    const input = document.getElementById(`val_${sub.id}`);
+                    if (input) {
+                        input.classList.remove('border-amber-500/60', 'text-amber-200');
+                        input.classList.add('border-gray-700', 'text-white');
+                    }
+                });
             }
+
             document.getElementById('recordModal').classList.remove('hidden');
             document.body.style.overflow = 'hidden';
         }
@@ -315,6 +381,11 @@
         function isSustractor(sub) {
             if (sub.tipo) return sub.tipo === 'negativo';
             return sub.nombre.toLowerCase().includes('tarjeta') || sub.nombre.toLowerCase().includes('deuda');
+        }
+
+        function markInputEdited(input) {
+            input.classList.remove('border-amber-500/60', 'text-amber-200');
+            input.classList.add('border-gray-700', 'text-white');
         }
 
         function renderSubgroupsConfig() {
@@ -350,7 +421,7 @@
                 listContainer.appendChild(badge);
             });
 
-            // Renderizar inputs agrupados y compactos (fila horizontal en móvil: etiqueta a la izq, importe a la der)
+            // Renderizar inputs agrupados y compactos
             Object.keys(grouped).forEach(grupoName => {
                 const groupSection = document.createElement('div');
                 groupSection.className = "bg-gray-900/50 border border-gray-700/70 rounded-xl p-3.5 space-y-2.5";
@@ -365,7 +436,7 @@
                                 ${sub.nombre} ${sustractor ? '<span class="text-rose-400 text-[11px] font-medium">(-)</span>' : ''}
                             </label>
                             <div class="relative w-32 sm:w-36 shrink-0">
-                                <input type="number" step="any" id="val_${sub.id}" value="0" onfocus="this.select()" class="w-full bg-gray-800 border border-gray-700 focus:border-emerald-500 rounded-lg py-1.5 pl-2.5 pr-6 text-right text-white text-sm font-medium outline-none sub-input">
+                                <input type="number" step="any" id="val_${sub.id}" value="0" onfocus="this.select()" oninput="markInputEdited(this)" class="w-full bg-gray-800 border border-gray-700 focus:border-emerald-500 rounded-lg py-1.5 pl-2.5 pr-6 text-right text-white text-sm font-medium outline-none transition-colors sub-input">
                                 <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">€</span>
                             </div>
                         </div>
