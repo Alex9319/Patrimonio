@@ -73,7 +73,13 @@
                 <!-- Gráfica 1: Evolución Temporal -->
                 <div class="lg:col-span-2 bg-gray-800 p-5 sm:p-6 rounded-2xl border border-gray-700 shadow">
                     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
-                        <h2 class="text-lg font-semibold text-gray-200">Evolución del Patrimonio</h2>
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <h2 class="text-lg font-semibold text-gray-200">Evolución</h2>
+                            <select id="evoModeSelect" onchange="onEvoModeChange()" class="bg-gray-900 border border-gray-700 text-gray-200 text-xs rounded-lg px-2.5 py-1.5 outline-none focus:border-emerald-500">
+                                <option value="total">Patrimonio Total</option>
+                                <option value="grupos">Comparativa por Grupos</option>
+                            </select>
+                        </div>
                         <span id="chartYearLabel" class="text-xs text-emerald-400 font-medium bg-emerald-950 border border-emerald-800 px-2.5 py-1 rounded-lg"></span>
                     </div>
                     <div class="relative h-64 sm:h-72">
@@ -84,12 +90,19 @@
                 <!-- Gráfica 2: Distribución de Activos Positivos (Doughnut) -->
                 <div class="bg-gray-800 p-5 sm:p-6 rounded-2xl border border-gray-700 shadow flex flex-col justify-between">
                     <div>
-                        <h2 class="text-lg font-semibold mb-1 text-gray-200">Distribución del Dinero</h2>
-                        <p class="text-xs text-gray-400 mb-4">Excluye pasivos / deudas. Basado en el último mes visible.</p>
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <h2 class="text-lg font-semibold text-gray-200">Distribución del Dinero</h2>
+                            <div class="flex bg-gray-900 p-1 rounded-lg border border-gray-700 text-[11px]">
+                                <button type="button" id="distModeSubBtn" onclick="setDistMode('subgrupo')" class="px-2.5 py-1 rounded-md font-semibold transition bg-emerald-600 text-white">Subgrupos</button>
+                                <button type="button" id="distModeGroupBtn" onclick="setDistMode('grupo')" class="px-2.5 py-1 rounded-md font-medium transition text-gray-400 hover:text-gray-200">Grupos</button>
+                            </div>
+                        </div>
+                        <p id="distSubtitle" class="text-xs text-gray-400 mb-3">Excluye pasivos / deudas. Basado en el último mes visible.</p>
                     </div>
                     <div class="relative h-60 flex items-center justify-center">
                         <canvas id="distribucionChart"></canvas>
                     </div>
+                    <div id="groupTotalsSummary" class="mt-3 pt-3 border-t border-gray-700/80 space-y-1.5 text-xs"></div>
                 </div>
             </div>
         </div>
@@ -264,6 +277,8 @@
         let selectedYear = 'TODOS';
         let sortColumn = 'fecha';
         let sortDirection = 'desc';
+        let distMode = 'subgrupo'; // 'subgrupo' | 'grupo'
+        let evoMode = 'total';    // 'total' | 'grupos'
 
         function switchTab(tab) {
             const tabDashboard = document.getElementById('tabDashboard');
@@ -299,7 +314,6 @@
             if (notice) notice.classList.add('hidden');
         }
 
-        // Control de Modales
         function openRecordModal(isEdit = false) {
             const notice = document.getElementById('prefillNotice');
             const resetBtn = document.getElementById('resetZerosBtn');
@@ -309,7 +323,6 @@
                 document.getElementById('patrimonioForm').reset();
                 document.getElementById('fecha').value = new Date().toISOString().split('T')[0];
 
-                // Obtener el registro más reciente si existe para copiar valores
                 let lastRecord = null;
                 if (records.length > 0) {
                     const sortedChron = [...records].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
@@ -397,13 +410,11 @@
             inputsContainer.innerHTML = '';
             if (countEl) countEl.innerText = subgroups.length;
 
-            // Agrupar subgrupos por categoría para el formulario del modal
             const grouped = {};
             subgroups.forEach((sub, index) => {
                 if (!grouped[sub.grupo]) grouped[sub.grupo] = [];
                 grouped[sub.grupo].push({ sub, index });
 
-                // Renderizar en la lista del Modal de Configuración
                 const sustractor = isSustractor(sub);
                 const badge = document.createElement('div');
                 badge.className = "bg-gray-900 border border-gray-700 px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2";
@@ -421,7 +432,6 @@
                 listContainer.appendChild(badge);
             });
 
-            // Renderizar inputs agrupados y compactos
             Object.keys(grouped).forEach(grupoName => {
                 const groupSection = document.createElement('div');
                 groupSection.className = "bg-gray-900/50 border border-gray-700/70 rounded-xl p-3.5 space-y-2.5";
@@ -630,7 +640,6 @@
                     : '-';
                 const incColorClass = incremento >= 0 ? 'text-emerald-400' : 'text-rose-400';
 
-                // Fila Desktop
                 const row = document.createElement('tr');
                 row.className = "hover:bg-gray-750 transition border-b border-gray-700/50";
                 row.innerHTML = `
@@ -645,7 +654,6 @@
                 `;
                 tbody.appendChild(row);
 
-                // Tarjeta Móvil
                 const card = document.createElement('div');
                 card.className = "bg-gray-900/80 border border-gray-700 rounded-xl p-4 shadow-sm";
                 card.innerHTML = `
@@ -754,32 +762,105 @@
                 document.getElementById('crecimientoAnual').innerText = '0,00 €';
             }
 
-            updateChart(chartLabels, chartDataTotales);
+            updateChart(chartLabels, chartDataTotales, filteredRecords);
             updateDistribucionChart(filteredRecords);
         }
 
-        function updateChart(labels, data) {
+        function getGroupNetValue(record, grupoName) {
+            let sum = 0;
+            if (record && record.valores) {
+                subgroups.forEach(sub => {
+                    if (sub.grupo === grupoName) {
+                        const val = parseFloat(record.valores[sub.id] || 0);
+                        sum += isSustractor(sub) ? -val : val;
+                    }
+                });
+            }
+            return sum;
+        }
+
+        function getUniqueGroups() {
+            const seen = new Set();
+            const list = [];
+            subgroups.forEach(sub => {
+                if (!seen.has(sub.grupo)) {
+                    seen.add(sub.grupo);
+                    list.push(sub.grupo);
+                }
+            });
+            return list;
+        }
+
+        function setDistMode(mode) {
+            distMode = mode;
+            const subBtn = document.getElementById('distModeSubBtn');
+            const grpBtn = document.getElementById('distModeGroupBtn');
+            if (mode === 'subgrupo') {
+                subBtn.className = "px-2.5 py-1 rounded-md font-semibold transition bg-emerald-600 text-white";
+                grpBtn.className = "px-2.5 py-1 rounded-md font-medium transition text-gray-400 hover:text-gray-200";
+            } else {
+                grpBtn.className = "px-2.5 py-1 rounded-md font-semibold transition bg-emerald-600 text-white";
+                subBtn.className = "px-2.5 py-1 rounded-md font-medium transition text-gray-400 hover:text-gray-200";
+            }
+            updateApp();
+        }
+
+        function onEvoModeChange() {
+            evoMode = document.getElementById('evoModeSelect').value;
+            updateApp();
+        }
+
+        function updateChart(labels, data, filteredRecords = []) {
             const ctx = document.getElementById('patrimonioChart').getContext('2d');
             if (chartInstance) chartInstance.destroy();
+
+            const palette = ['#34d399', '#60a5fa', '#a78bfa', '#fbbf24', '#f472b6', '#38bdf8'];
+            let datasets = [];
+            let showLegend = false;
+
+            if (evoMode === 'grupos' && filteredRecords.length > 0) {
+                const groups = getUniqueGroups();
+                showLegend = true;
+                datasets = groups.map((gName, idx) => {
+                    const color = palette[idx % palette.length];
+                    return {
+                        label: gName,
+                        data: filteredRecords.map(r => getGroupNetValue(r, gName)),
+                        borderColor: color,
+                        backgroundColor: color + '20',
+                        borderWidth: 2.5,
+                        fill: false,
+                        tension: 0.2
+                    };
+                });
+            } else {
+                datasets = [{
+                    label: 'Patrimonio Total (€)',
+                    data: data,
+                    borderColor: '#34d399',
+                    backgroundColor: 'rgba(52, 211, 153, 0.1)',
+                    borderWidth: 3,
+                    fill: true,
+                    tension: 0.2
+                }];
+            }
 
             chartInstance = new Chart(ctx, {
                 type: 'line',
                 data: {
                     labels: labels,
-                    datasets: [{
-                        label: 'Patrimonio Total (€)',
-                        data: data,
-                        borderColor: '#34d399',
-                        backgroundColor: 'rgba(52, 211, 153, 0.1)',
-                        borderWidth: 3,
-                        fill: true,
-                        tension: 0.2
-                    }]
+                    datasets: datasets
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
+                    plugins: {
+                        legend: {
+                            display: showLegend,
+                            position: 'bottom',
+                            labels: { color: '#9ca3af', font: { size: 11 }, boxWidth: 12 }
+                        }
+                    },
                     scales: {
                         x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#9ca3af', maxRotation: 45, minRotation: 0 } },
                         y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#9ca3af' } }
@@ -790,9 +871,15 @@
 
         function updateDistribucionChart(filteredRecords) {
             const ctx = document.getElementById('distribucionChart').getContext('2d');
+            const summaryEl = document.getElementById('groupTotalsSummary');
+            const subtitleEl = document.getElementById('distSubtitle');
             if (distribucionChartInstance) distribucionChartInstance.destroy();
 
-            if (!filteredRecords || filteredRecords.length === 0) return;
+            if (!filteredRecords || filteredRecords.length === 0) {
+                summaryEl.innerHTML = '';
+                summaryEl.classList.add('hidden');
+                return;
+            }
 
             const lastRecord = filteredRecords[filteredRecords.length - 1];
             let labels = [];
@@ -802,15 +889,46 @@
                 '#fbbf24', '#38bdf8', '#818cf8', '#4ade80'
             ];
 
-            subgroups.forEach((sub, i) => {
-                if (!isSustractor(sub)) {
-                    const val = parseFloat((lastRecord.valores && lastRecord.valores[sub.id]) || 0);
-                    if (val > 0) {
-                        labels.push(`${sub.grupo} - ${sub.nombre}`);
-                        data.push(val);
-                    }
-                }
+            const groups = getUniqueGroups();
+            let summaryHtml = '<div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Total por grupo</div>';
+            groups.forEach((gName, idx) => {
+                const netVal = getGroupNetValue(lastRecord, gName);
+                const color = colors[idx % colors.length];
+                const valClass = netVal < 0 ? 'text-rose-400 font-bold' : 'text-gray-200 font-semibold';
+                summaryHtml += `
+                    <div class="flex justify-between items-center">
+                        <span class="flex items-center gap-1.5 text-gray-300">
+                            <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${color}"></span>${gName}
+                        </span>
+                        <span class="${valClass}">${netVal.toLocaleString('es-ES', {minimumFractionDigits: 2})} €</span>
+                    </div>`;
             });
+            summaryEl.innerHTML = summaryHtml;
+            summaryEl.classList.remove('hidden');
+
+            if (distMode === 'grupo') {
+                subtitleEl.innerText = 'Total neto por grupo (activos menos pasivos del grupo) en el último mes visible.';
+                groups.forEach((gName) => {
+                    const netVal = getGroupNetValue(lastRecord, gName);
+                    if (netVal > 0) {
+                        labels.push(gName);
+                        data.push(netVal);
+                    }
+                });
+            } else {
+                subtitleEl.innerText = 'Excluye pasivos / deudas. Basado en el último mes visible.';
+                subgroups.forEach((sub) => {
+                    if (!isSustractor(sub)) {
+                        const val = parseFloat((lastRecord.valores && lastRecord.valores[sub.id]) || 0);
+                        if (val > 0) {
+                            labels.push(`${sub.grupo} - ${sub.nombre}`);
+                            data.push(val);
+                        }
+                    }
+                });
+            }
+
+            const totalPositive = data.reduce((acc, v) => acc + v, 0);
 
             distribucionChartInstance = new Chart(ctx, {
                 type: 'doughnut',
@@ -832,14 +950,31 @@
                             labels: {
                                 color: '#9ca3af',
                                 font: { size: 10 },
-                                boxWidth: 12
+                                boxWidth: 12,
+                                generateLabels: function(chart) {
+                                    const ds = chart.data.datasets[0];
+                                    return chart.data.labels.map((label, i) => {
+                                        const val = ds.data[i] || 0;
+                                        const pct = totalPositive > 0 ? ((val / totalPositive) * 100).toFixed(1) : '0.0';
+                                        return {
+                                            text: `${label} (${pct}%)`,
+                                            fillStyle: ds.backgroundColor[i],
+                                            strokeStyle: ds.borderColor,
+                                            lineWidth: ds.borderWidth,
+                                            fontColor: '#9ca3af',
+                                            hidden: !chart.getDataVisibility(i),
+                                            index: i
+                                        };
+                                    });
+                                }
                             }
                         },
                         tooltip: {
                             callbacks: {
                                 label: function(context) {
                                     const val = context.raw || 0;
-                                    return ` ${val.toLocaleString('es-ES', {minimumFractionDigits: 2})} €`;
+                                    const pct = totalPositive > 0 ? ((val / totalPositive) * 100).toFixed(1) : '0.0';
+                                    return ` ${val.toLocaleString('es-ES', {minimumFractionDigits: 2})} € (${pct}%)`;
                                 }
                             }
                         }
