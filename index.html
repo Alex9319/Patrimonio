@@ -314,6 +314,7 @@
             if (notice) notice.classList.add('hidden');
         }
 
+        // Control de Modales
         function openRecordModal(isEdit = false) {
             const notice = document.getElementById('prefillNotice');
             const resetBtn = document.getElementById('resetZerosBtn');
@@ -323,6 +324,7 @@
                 document.getElementById('patrimonioForm').reset();
                 document.getElementById('fecha').value = new Date().toISOString().split('T')[0];
 
+                // Obtener el registro más reciente si existe para copiar valores
                 let lastRecord = null;
                 if (records.length > 0) {
                     const sortedChron = [...records].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
@@ -410,11 +412,13 @@
             inputsContainer.innerHTML = '';
             if (countEl) countEl.innerText = subgroups.length;
 
+            // Agrupar subgrupos por categoría para el formulario del modal
             const grouped = {};
             subgroups.forEach((sub, index) => {
                 if (!grouped[sub.grupo]) grouped[sub.grupo] = [];
                 grouped[sub.grupo].push({ sub, index });
 
+                // Renderizar en la lista del Modal de Configuración
                 const sustractor = isSustractor(sub);
                 const badge = document.createElement('div');
                 badge.className = "bg-gray-900 border border-gray-700 px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2";
@@ -432,6 +436,7 @@
                 listContainer.appendChild(badge);
             });
 
+            // Renderizar inputs agrupados y compactos
             Object.keys(grouped).forEach(grupoName => {
                 const groupSection = document.createElement('div');
                 groupSection.className = "bg-gray-900/50 border border-gray-700/70 rounded-xl p-3.5 space-y-2.5";
@@ -640,6 +645,7 @@
                     : '-';
                 const incColorClass = incremento >= 0 ? 'text-emerald-400' : 'text-rose-400';
 
+                // Fila Desktop
                 const row = document.createElement('tr');
                 row.className = "hover:bg-gray-750 transition border-b border-gray-700/50";
                 row.innerHTML = `
@@ -654,6 +660,7 @@
                 `;
                 tbody.appendChild(row);
 
+                // Tarjeta Móvil
                 const card = document.createElement('div');
                 card.className = "bg-gray-900/80 border border-gray-700 rounded-xl p-4 shadow-sm";
                 card.innerHTML = `
@@ -886,9 +893,11 @@
             let data = [];
             let colors = [
                 '#34d399', '#60a5fa', '#a78bfa', '#f472b6', 
-                '#fbbf24', '#38bdf8', '#818cf8', '#4ade80'
+                '#fbbf24', '#38bdf8', '#fb923c', '#a3e635',
+                '#2dd4bf', '#c084fc', '#f87171', '#facc15'
             ];
 
+            // Siempre calculamos y mostramos el resumen por grupo en el último mes visible
             const groups = getUniqueGroups();
             let summaryHtml = '<div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Total por grupo</div>';
             groups.forEach((gName, idx) => {
@@ -907,7 +916,7 @@
             summaryEl.classList.remove('hidden');
 
             if (distMode === 'grupo') {
-                subtitleEl.innerText = 'Total neto por grupo (activos menos pasivos del grupo) en el último mes visible.';
+                subtitleEl.innerText = 'Total neto por grupo (% sobre patrimonio neto total) en el último mes visible.';
                 groups.forEach((gName) => {
                     const netVal = getGroupNetValue(lastRecord, gName);
                     if (netVal > 0) {
@@ -916,7 +925,7 @@
                     }
                 });
             } else {
-                subtitleEl.innerText = 'Excluye pasivos / deudas. Basado en el último mes visible.';
+                subtitleEl.innerText = 'Excluye pasivos en el dibujo; % calculado sobre el patrimonio neto total.';
                 subgroups.forEach((sub) => {
                     if (!isSustractor(sub)) {
                         const val = parseFloat((lastRecord.valores && lastRecord.valores[sub.id]) || 0);
@@ -928,7 +937,8 @@
                 });
             }
 
-            const totalPositive = data.reduce((acc, v) => acc + v, 0);
+            const netTotal = calculateTotals(lastRecord);
+            const pctBase = netTotal > 0 ? netTotal : data.reduce((acc, v) => acc + v, 0);
 
             distribucionChartInstance = new Chart(ctx, {
                 type: 'doughnut',
@@ -955,7 +965,7 @@
                                     const ds = chart.data.datasets[0];
                                     return chart.data.labels.map((label, i) => {
                                         const val = ds.data[i] || 0;
-                                        const pct = totalPositive > 0 ? ((val / totalPositive) * 100).toFixed(1) : '0.0';
+                                        const pct = pctBase > 0 ? ((val / pctBase) * 100).toFixed(1) : '0.0';
                                         return {
                                             text: `${label} (${pct}%)`,
                                             fillStyle: ds.backgroundColor[i],
@@ -973,7 +983,7 @@
                             callbacks: {
                                 label: function(context) {
                                     const val = context.raw || 0;
-                                    const pct = totalPositive > 0 ? ((val / totalPositive) * 100).toFixed(1) : '0.0';
+                                    const pct = pctBase > 0 ? ((val / pctBase) * 100).toFixed(1) : '0.0';
                                     return ` ${val.toLocaleString('es-ES', {minimumFractionDigits: 2})} € (${pct}%)`;
                                 }
                             }
